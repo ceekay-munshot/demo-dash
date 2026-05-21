@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Company Ticker Search</title>
+    <style>
+      :root {
+        --accent: #4338ca;
+        --accent-soft: #eef2ff;
+        --text: #0f172a;
+        --muted: #64748b;
+        --border: #e2e8f0;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 64px 16px;
+        background: linear-gradient(135deg, #eef2ff, #f8fafc 60%);
+        font-family:
+          system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial,
+          sans-serif;
+        color: var(--text);
+      }
+
+      .card {
+        width: 100%;
+        max-width: 560px;
+        background: #fff;
+        border-radius: 16px;
+        padding: 32px;
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.1);
+      }
+
+      h1 {
+        margin: 0 0 6px;
+        font-size: 1.5rem;
+      }
+
+      .subtitle {
+        margin: 0 0 20px;
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+
+      .search-wrap {
+        position: relative;
+      }
+
+      .search-icon {
+        position: absolute;
+        left: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--muted);
+        pointer-events: none;
+      }
+
+      .search-input {
+        width: 100%;
+        padding: 14px 16px 14px 42px;
+        font-size: 1rem;
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        outline: none;
+        transition:
+          border-color 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+
+      .search-input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(67, 56, 202, 0.15);
+      }
+
+      #results {
+        list-style: none;
+        margin: 16px 0 0;
+        padding: 0;
+      }
+
+      .result {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        transition: background 0.12s ease;
+      }
+
+      .result:hover {
+        background: #f1f5f9;
+      }
+
+      .result-main {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .name {
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .exchange {
+        font-size: 0.75rem;
+        color: #94a3b8;
+      }
+
+      .ticker {
+        flex-shrink: 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-weight: 700;
+        font-size: 0.9rem;
+        background: var(--accent-soft);
+        color: var(--accent);
+        padding: 4px 10px;
+        border-radius: 6px;
+      }
+
+      .status {
+        margin: 12px 4px 0;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Company Ticker Search</h1>
+      <p class="subtitle">Search for a company to find its stock ticker.</p>
+
+      <div class="search-wrap">
+        <svg
+          class="search-icon"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          id="search"
+          class="search-input"
+          type="search"
+          placeholder="Search company name…"
+          autocomplete="off"
+          aria-label="Company name"
+        />
+      </div>
+
+      <ul id="results"></ul>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </main>
+
+    <script>
+      const input = document.getElementById("search");
+      const resultsEl = document.getElementById("results");
+      const statusEl = document.getElementById("status");
+
+      let debounceTimer;
+      let activeQuery = "";
+
+      input.addEventListener("input", () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(runSearch, 250);
+      });
+
+      async function runSearch() {
+        const query = input.value.trim();
+        activeQuery = query;
+
+        if (!query) {
+          resultsEl.innerHTML = "";
+          statusEl.textContent = "";
+          return;
+        }
+
+        statusEl.textContent = "Searching…";
+
+        try {
+          const res = await fetch("/api/search?q=" + encodeURIComponent(query));
+          if (!res.ok) throw new Error("Request failed: " + res.status);
+          const data = await res.json();
+          if (query !== activeQuery) return; // a newer search superseded this one
+          render(data.results || []);
+        } catch (err) {
+          if (query !== activeQuery) return;
+          resultsEl.innerHTML = "";
+          statusEl.textContent = "Something went wrong. Please try again.";
+        }
+      }
+
+      function render(results) {
+        if (results.length === 0) {
+          resultsEl.innerHTML = "";
+          statusEl.textContent = "No companies found.";
+          return;
+        }
+
+        statusEl.textContent = "";
+        resultsEl.innerHTML = results
+          .map(
+            (r) => `
+              <li class="result">
+                <span class="result-main">
+                  <span class="name">${escapeHtml(r.name)}</span>
+                  ${r.exchange ? `<span class="exchange">${escapeHtml(r.exchange)}</span>` : ""}
+                </span>
+                <span class="ticker">${escapeHtml(r.ticker)}</span>
+              </li>`,
+          )
+          .join("");
+      }
+
+      function escapeHtml(value) {
+        return String(value).replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      }
+    </script>
+  </body>
+</html>
