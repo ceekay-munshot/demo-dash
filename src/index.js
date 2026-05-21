@@ -1,14 +1,41 @@
 /**
  * Company ticker search — Cloudflare Worker.
  *
- * `searchCompanies` has no data source wired up yet, so it returns no results.
- * When a real ticker API is supplied, replace its body with a fetch to that API
- * and keep returning results shaped as [{ name, ticker, exchange }] so the
- * frontend is unchanged.
+ * Proxies queries to the muns.io stock search API and reshapes each match
+ * into { name, ticker, exchange } so the frontend stays unchanged.
  */
 
-function searchCompanies(query) {
-  return [];
+const SEARCH_API_URL = "https://devde.muns.io/stock/search";
+const USER_INDEX = 124;
+
+async function searchCompanies(query, env) {
+  if (!query) return [];
+
+  const res = await fetch(SEARCH_API_URL, {
+    method: "POST",
+    headers: {
+      accept: "*/*",
+      "content-type": "application/json",
+      authorization: `Bearer ${env.MUNS_ACCESS_TOKEN}`,
+    },
+    body: JSON.stringify({ query, user_index: USER_INDEX }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Stock search API responded ${res.status}`);
+  }
+
+  const payload = await res.json();
+  const results = payload?.data?.results ?? {};
+
+  return Object.entries(results).map(([ticker, fields]) => {
+    const [country, name, sector] = Array.isArray(fields) ? fields : [];
+    return {
+      ticker,
+      name: name ?? ticker,
+      exchange: [country, sector].filter(Boolean).join(" · "),
+    };
+  });
 }
 
 export default {
@@ -17,10 +44,18 @@ export default {
 
     if (url.pathname === "/api/search") {
       const query = url.searchParams.get("q") ?? "";
-      return Response.json(
-        { query, results: searchCompanies(query) },
-        { headers: { "cache-control": "no-store" } },
-      );
+      try {
+        const results = await searchCompanies(query, env);
+        return Response.json(
+          { query, results },
+          { headers: { "cache-control": "no-store" } },
+        );
+      } catch {
+        return Response.json(
+          { query, results: [], error: "Search is unavailable" },
+          { status: 502, headers: { "cache-control": "no-store" } },
+        );
+      }
     }
 
     if (url.pathname.startsWith("/api/")) {
